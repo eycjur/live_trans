@@ -44,6 +44,15 @@ npx serve .
 - `Translator API`
 - `Translator API for Localhost`（ローカル開発時）
 
+## Vercel AI Gateway のモデルを使う
+
+右上の「⚙ 設定」で自分の [AI Gateway API キー](https://vercel.com/docs/ai-gateway) を保存すると、文字起こしと翻訳に Gateway のモデルを選べるようになります（利用料金はキーの持ち主に請求されます）。
+
+- 文字起こしの既定：`microsoft/mai-transcribe-2-streaming`（WebSocket ストリーミング。対応モデルは一覧から自動で取得）
+- 翻訳の既定：`google/gemini-3.5-flash-lite`
+- API キーは AES-GCM で暗号化して localStorage に保存します。鍵は取り出し不可の形で IndexedDB に置くため、localStorage の値だけでは復号できません。ただし同じオリジンで動くスクリプトからは利用できるので、共有 PC では使用後に「削除」してください。
+- ストリーミング文字起こしには AI SDK（`ai`、`@ai-sdk/gateway`）を esm.sh から読み込みます。
+
 ## ファイル構成
 
 ```

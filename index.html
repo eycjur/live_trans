@@ -5,34 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VoiceTranslate - 音声文字起こし & 翻訳</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙</text></svg>">
+    <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        :root {
-            --bg: #0f172a;
-            --surface: rgba(255,255,255,0.05);
-            --surface-hover: rgba(255,255,255,0.08);
-            --border: rgba(255,255,255,0.1);
-            --text: #e2e8f0;
-            --text-muted: #94a3b8;
-            --accent: #6366f1;
-            --accent-glow: rgba(99,102,241,0.3);
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --en-color: #60a5fa;
-            --ja-color: #34d399;
-        }
-
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        body {
-            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            height: 100vh;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-        }
-
+        /* Decorative gradient overlay — requires pseudo-element, no Tailwind equivalent */
         body::before {
             content: '';
             position: fixed;
@@ -43,178 +18,32 @@
             pointer-events: none;
         }
 
-        /* ── Header ── */
-        header {
-            padding: 1rem 1.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--border);
-            backdrop-filter: blur(10px);
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: rgba(15,23,42,0.88);
-            flex-shrink: 0;
-        }
-
-        .logo {
-            display: flex; align-items: center; gap: 0.65rem;
-            font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em;
-        }
-
-        .logo-icon {
-            width: 30px; height: 30px;
-            background: linear-gradient(135deg, var(--accent), #8b5cf6);
-            border-radius: 8px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 0.9rem;
-        }
-
-        .header-right { display: flex; align-items: center; gap: 0.65rem; }
-
-        .engine-badge {
-            font-size: 0.7rem; padding: 0.25rem 0.65rem;
-            border-radius: 999px; border: 1px solid var(--border);
-            color: var(--text-muted); background: var(--surface);
-        }
-
-        .engine-badge.chrome  { color: #60a5fa; border-color: rgba(96,165,250,0.3);  background: rgba(96,165,250,0.08); }
-        .engine-badge.fallback{ color: var(--warning); border-color: rgba(245,158,11,0.3); background: rgba(245,158,11,0.08); }
-
-        .status-badge {
-            display: flex; align-items: center; gap: 0.45rem;
-            padding: 0.35rem 0.85rem; border-radius: 999px;
-            font-size: 0.78rem; font-weight: 500;
-            background: var(--surface); border: 1px solid var(--border);
-        }
-
-        .status-dot {
-            width: 6px; height: 6px; border-radius: 50%;
-            background: var(--text-muted); flex-shrink: 0;
-            transition: background 0.3s;
-        }
-
-        .status-badge.listening .status-dot {
-            background: var(--danger);
-            animation: pulse-dot 1s infinite;
-        }
-
         @keyframes pulse-dot {
             0%,100% { transform:scale(1); opacity:1; }
             50% { transform:scale(1.5); opacity:0.5; }
         }
-
-        /* ── Main ── */
-        main {
-            flex: 1;
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-            max-width: 860px;
-            width: 100%;
-            margin: 0 auto;
-            padding: 1.25rem 1.5rem 2rem;
-            position: relative;
-            overflow: hidden;
+        @keyframes rec-glow {
+            0%,100% { box-shadow: 0 4px 14px rgba(220,38,38,0.35); }
+            50%      { box-shadow: 0 4px 24px rgba(220,38,38,0.65); }
         }
-
-        /* ── Alerts ── */
-        .alert {
-            border-radius: 10px; padding: 0.8rem 1.1rem;
-            font-size: 0.85rem; margin-bottom: 1rem;
-            display: none; line-height: 1.5;
+        @keyframes wave { 0%,100%{height:4px} 50%{height:18px} }
+        @keyframes dot-bounce {
+            0%,100% { transform:translateY(0); opacity:0.3; }
+            50%      { transform:translateY(-4px); opacity:1; }
         }
-
-        .alert.error   { background:rgba(239,68,68,0.1);  border:1px solid rgba(239,68,68,0.3);  color:#fca5a5; }
-        .alert.warning { background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); color:#fcd34d; }
-        .alert.info    { background:rgba(96,165,250,0.1); border:1px solid rgba(96,165,250,0.3); color:#93c5fd; }
-
-        .download-progress {
-            display: none;
-            background: rgba(99,102,241,0.1);
-            border: 1px solid rgba(99,102,241,0.3);
-            border-radius: 10px;
-            padding: 0.8rem 1.1rem;
-            margin-bottom: 1rem;
-            font-size: 0.85rem; color: #a5b4fc;
+        @keyframes slide-in {
+            from { opacity: 0; transform: translateY(6px); }
+            to   { opacity: 1; transform: translateY(0); }
         }
-
-        .progress-bar-wrap {
-            height: 3px; background: rgba(255,255,255,0.1);
-            border-radius: 2px; margin-top: 0.5rem; overflow: hidden;
-        }
-
-        .progress-bar-fill {
-            height: 100%;
-            background: linear-gradient(90deg, var(--accent), #8b5cf6);
-            border-radius: 2px; width: 0%; transition: width 0.3s;
-        }
-
-        /* 進捗イベントが来ない場合の不確定アニメーション */
         @keyframes progress-indeterminate {
             0%   { transform: translateX(-100%); width: 45%; }
             100% { transform: translateX(280%);  width: 45%; }
         }
 
-        .progress-bar-fill.indeterminate {
-            width: 45% !important;
-            transition: none;
-            animation: progress-indeterminate 1.6s ease-in-out infinite;
-        }
-
-        /* ── Controls ── */
-        .controls {
-            display: flex; align-items: center; gap: 0.75rem;
-            margin-bottom: 1.1rem; flex-wrap: wrap;
-        }
-
-        .record-btn {
-            display: flex; align-items: center; gap: 0.55rem;
-            padding: 0.65rem 1.3rem; border-radius: 999px;
-            font-size: 0.875rem; font-weight: 600;
-            cursor: pointer; border: none; transition: all 0.2s;
-            background: linear-gradient(135deg, var(--accent), #7c3aed);
-            color: white; box-shadow: 0 4px 14px var(--accent-glow);
-        }
-
-        .record-btn:hover:not(:disabled) {
-            transform: translateY(-1px);
-            box-shadow: 0 6px 20px var(--accent-glow);
-        }
-
-        .record-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-        .record-btn.recording {
-            background: linear-gradient(135deg, #dc2626, #991b1b);
-            box-shadow: 0 4px 14px rgba(220,38,38,0.35);
-            animation: rec-glow 2s ease-in-out infinite;
-        }
-
-        @keyframes rec-glow {
-            0%,100% { box-shadow: 0 4px 14px rgba(220,38,38,0.35); }
-            50%      { box-shadow: 0 4px 24px rgba(220,38,38,0.65); }
-        }
-
-        .lang-wrapper {
-            display: flex; align-items: center; gap: 0.45rem;
-            font-size: 0.82rem; color: var(--text-muted);
-        }
-
-        .lang-select {
-            padding: 0.5rem 0.8rem; border-radius: 8px;
-            background: var(--surface); border: 1px solid var(--border);
-            color: var(--text); font-size: 0.85rem;
-            cursor: pointer; outline: none; transition: border-color 0.2s;
-        }
-
-        .lang-select:focus { border-color: var(--accent); }
-
-        .waveform { display: flex; align-items: center; gap: 3px; height: 26px; }
-
-        .wave-bar {
-            width: 3px; border-radius: 999px;
-            background: var(--en-color); height: 4px; opacity: 0.35;
+        /* ── State classes toggled by JS classList ── */
+        .status-badge.listening .status-dot {
+            background: #ef4444;
+            animation: pulse-dot 1s infinite;
         }
 
         .waveform.active .wave-bar { opacity: 1; animation: wave 0.8s ease-in-out infinite; }
@@ -226,132 +55,56 @@
         .waveform.active .wave-bar:nth-child(6) { animation-delay: 0.25s; }
         .waveform.active .wave-bar:nth-child(7) { animation-delay: 0.05s; }
 
-        @keyframes wave { 0%,100%{height:4px} 50%{height:18px} }
-
-        .spacer { flex: 1; }
-
-        .icon-btn {
-            padding: 0.5rem 0.85rem; border-radius: 8px;
-            background: transparent; border: 1px solid var(--border);
-            color: var(--text-muted); font-size: 0.82rem;
-            cursor: pointer; transition: all 0.2s;
+        .record-btn:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(99,102,241,0.3);
+        }
+        .record-btn.recording {
+            background: linear-gradient(135deg, #dc2626, #991b1b);
+            box-shadow: 0 4px 14px rgba(220,38,38,0.35);
+            animation: rec-glow 2s ease-in-out infinite;
         }
 
-        .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
-
-        /* ── Transcript view ── */
-        .transcript-wrap {
-            flex: 1;
-            min-height: 0;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            overflow: hidden;
-            backdrop-filter: blur(10px);
-            display: flex; flex-direction: column;
+        .progress-bar-fill.indeterminate {
+            width: 45% !important;
+            transition: none;
+            animation: progress-indeterminate 1.6s ease-in-out infinite;
         }
 
-        .transcript-header {
-            padding: 0.75rem 1rem;
-            border-bottom: 1px solid var(--border);
-            display: flex; align-items: center; justify-content: space-between;
-            flex-shrink: 0;
-        }
+        .engine-badge.chrome   { color: #60a5fa; border-color: rgba(96,165,250,0.3);  background: rgba(96,165,250,0.08); }
+        .engine-badge.fallback { color: #f59e0b; border-color: rgba(245,158,11,0.3);  background: rgba(245,158,11,0.08); }
 
-        .transcript-title {
-            font-size: 0.75rem; font-weight: 700;
-            text-transform: uppercase; letter-spacing: 0.07em;
-            color: var(--text-muted);
-        }
-
-        .segment-count {
-            font-size: 0.72rem; color: var(--text-muted);
-            background: rgba(255,255,255,0.06);
-            padding: 0.15rem 0.55rem; border-radius: 999px;
-        }
-
-        .transcript-scroll {
-            flex: 1; overflow-y: auto;
-            padding: 0.75rem 0;
-        }
-
-        /* ── Segment block ── */
+        /* ── JS-generated segment elements ── */
         .seg-block {
             padding: 0.85rem 1.1rem 0.85rem 1.4rem;
             border-bottom: 1px solid rgba(255,255,255,0.05);
             position: relative;
             animation: slide-in 0.2s ease-out;
         }
-
         .seg-block:last-child { border-bottom: none; }
-
         .seg-block::before {
             content: '';
             position: absolute;
             left: 0; top: 0.6rem; bottom: 0.6rem;
             width: 3px;
             border-radius: 0 2px 2px 0;
-            background: linear-gradient(to bottom, var(--en-color), var(--ja-color));
+            background: linear-gradient(to bottom, #60a5fa, #34d399);
             opacity: 0.6;
         }
-
-        @keyframes slide-in {
-            from { opacity: 0; transform: translateY(6px); }
-            to   { opacity: 1; transform: translateY(0); }
-        }
-
-        .seg-block.interim::before {
-            background: var(--text-muted);
-        }
-
-        .seg-time {
-            font-size: 0.68rem; color: var(--text-muted);
-            margin-bottom: 0.4rem; font-variant-numeric: tabular-nums;
-        }
-
-        .seg-en {
-            font-size: 0.975rem; color: var(--en-color);
-            line-height: 1.6; margin-bottom: 0.3rem;
-        }
-
+        .seg-block.interim::before { background: #94a3b8; }
+        .seg-time { font-size: 0.68rem; color: #94a3b8; margin-bottom: 0.4rem; font-variant-numeric: tabular-nums; }
+        .seg-en { font-size: 0.975rem; color: #60a5fa; line-height: 1.6; margin-bottom: 0.3rem; }
         .seg-en.interim-text { font-style: italic; }
+        .seg-ja { font-size: 0.975rem; color: #34d399; line-height: 1.6; }
 
-        .seg-ja {
-            font-size: 0.975rem; color: var(--ja-color);
-            line-height: 1.6;
-        }
-
-        /* ── Loading dots (inline) ── */
-        .dots {
-            display: inline-flex; align-items: center; gap: 3px;
-            vertical-align: middle; margin-left: 4px;
-        }
-
+        .dots { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; margin-left: 4px; }
         .dots span {
             display: inline-block; width: 4px; height: 4px;
-            border-radius: 50%; background: var(--ja-color); opacity: 0.5;
+            border-radius: 50%; background: #34d399; opacity: 0.5;
             animation: dot-bounce 1.1s ease-in-out infinite;
         }
-
         .dots span:nth-child(2) { animation-delay: 0.18s; }
         .dots span:nth-child(3) { animation-delay: 0.36s; }
-
-        @keyframes dot-bounce {
-            0%,100% { transform:translateY(0); opacity:0.3; }
-            50%      { transform:translateY(-4px); opacity:1; }
-        }
-
-        /* ── Empty state ── */
-        .empty-state {
-            display: flex; flex-direction: column;
-            align-items: center; justify-content: center;
-            min-height: 300px; gap: 0.5rem;
-            color: var(--text-muted); text-align: center;
-        }
-
-        .empty-icon { font-size: 2.5rem; opacity: 0.18; margin-bottom: 0.25rem; }
-        .empty-main { font-size: 0.9rem; }
-        .empty-sub  { font-size: 0.78rem; opacity: 0.7; }
 
         ::-webkit-scrollbar { width: 5px; }
         ::-webkit-scrollbar-track { background: transparent; }
@@ -363,51 +116,77 @@
         }
     </style>
 </head>
-<body>
+<body class="font-sans bg-[#0f172a] text-slate-200 h-screen overflow-hidden flex flex-col">
 
-<header>
-    <div class="logo">
-        <div class="logo-icon">🎙</div>
+<header class="px-6 py-4 flex items-center justify-between border-b border-white/10 backdrop-blur-md sticky top-0 z-[100] bg-[rgba(15,23,42,0.88)] shrink-0">
+    <div class="flex items-center gap-[0.65rem] text-[1.1rem] font-bold tracking-tight">
+        <div class="w-[30px] h-[30px] bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg flex items-center justify-center text-[0.9rem]">🎙</div>
         VoiceTranslate
     </div>
-    <div class="header-right">
-        <div class="engine-badge" id="engineBadge">初期化中...</div>
-        <div class="status-badge" id="statusBadge">
-            <div class="status-dot"></div>
+    <div class="flex items-center gap-[0.65rem]">
+        <button class="text-[0.75rem] px-[0.7rem] py-1 rounded-full border border-white/10 text-slate-400 bg-white/5 cursor-pointer hover:text-slate-200" onclick="toggleSettings()">⚙ 設定</button>
+        <div class="engine-badge text-[0.7rem] px-[0.65rem] py-1 rounded-full border border-white/10 text-slate-400 bg-white/5" id="engineBadge">初期化中...</div>
+        <div class="status-badge flex items-center gap-[0.45rem] px-[0.85rem] py-[0.35rem] rounded-full text-[0.78rem] font-medium bg-white/5 border border-white/10" id="statusBadge">
+            <div class="status-dot w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0 transition-colors duration-300"></div>
             <span id="statusText">待機中</span>
         </div>
     </div>
 </header>
 
-<main>
-    <div class="alert error"   id="alertError"></div>
-    <div class="alert warning" id="alertWarning"></div>
-    <div class="alert info"    id="alertInfo"></div>
+<main class="flex-1 min-h-0 flex flex-col max-w-[860px] w-full mx-auto px-6 pt-5 pb-8 relative overflow-hidden">
+    <div class="hidden rounded-[10px] px-[1.1rem] py-[0.8rem] text-[0.85rem] mb-4 leading-relaxed bg-red-500/10 border border-red-500/30 text-red-300" id="alertError"></div>
+    <div class="hidden rounded-[10px] px-[1.1rem] py-[0.8rem] text-[0.85rem] mb-4 leading-relaxed bg-amber-500/10 border border-amber-500/30 text-amber-300" id="alertWarning"></div>
+    <div class="hidden rounded-[10px] px-[1.1rem] py-[0.8rem] text-[0.85rem] mb-4 leading-relaxed bg-blue-400/10 border border-blue-400/30 text-blue-300" id="alertInfo"></div>
 
-    <div class="download-progress" id="downloadProgress">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
-            <span id="downloadLabel">翻訳モデルをダウンロード中...</span>
-            <button id="downloadTriggerBtn" onclick="triggerModelDownload()"
-                    style="display:none;padding:0.3rem 0.85rem;border-radius:8px;
-                           background:rgba(99,102,241,0.25);border:1px solid rgba(99,102,241,0.5);
-                           color:#a5b4fc;font-size:0.8rem;cursor:pointer;white-space:nowrap;">
-                ダウンロード開始
-            </button>
+    <div class="hidden bg-white/5 border border-white/10 rounded-[10px] px-[1.1rem] py-[0.9rem] mb-4 text-[0.82rem] text-slate-300 space-y-3" id="settingsPanel">
+        <div class="flex items-center gap-2 flex-wrap">
+            <label for="apiKeyInput" class="w-[8.5rem] text-slate-400">AI Gateway API キー</label>
+            <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vck_..."
+                   class="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 outline-none focus:border-indigo-500">
+            <button class="px-[0.85rem] py-2 rounded-lg bg-indigo-500/25 border border-indigo-500/50 text-[#a5b4fc] cursor-pointer" onclick="saveApiKey()">保存</button>
+            <button class="px-[0.85rem] py-2 rounded-lg bg-transparent border border-white/10 text-slate-400 cursor-pointer hover:text-slate-200" onclick="deleteApiKey()">削除</button>
         </div>
-        <div class="progress-bar-wrap">
-            <div class="progress-bar-fill" id="progressFill"></div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <label for="sttEngine" class="w-[8.5rem] text-slate-400">文字起こし</label>
+            <select id="sttEngine" onchange="onEngineChange()"
+                    class="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 cursor-pointer outline-none focus:border-indigo-500 disabled:opacity-50">
+                <option value="webspeech">Web Speech API（無料・英語）</option>
+            </select>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <label for="transEngine" class="w-[8.5rem] text-slate-400">翻訳</label>
+            <select id="transEngine" onchange="onEngineChange()"
+                    class="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 cursor-pointer outline-none focus:border-indigo-500">
+                <option value="chrome">Chrome AI（オンデバイス）</option>
+            </select>
+        </div>
+        <div class="text-[0.72rem] text-slate-500">
+            API キーはこのブラウザ内で暗号化して保存し、Vercel AI Gateway への通信だけに使います。Gateway のモデルはキーを保存すると選べるようになります。
         </div>
     </div>
 
-    <div class="controls">
-        <button class="record-btn" id="recordBtn" onclick="toggleRecording()">
+    <div class="hidden bg-indigo-500/10 border border-indigo-500/30 rounded-[10px] px-[1.1rem] py-[0.8rem] mb-4 text-[0.85rem] text-[#a5b4fc]" id="downloadProgress">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+            <span id="downloadLabel">翻訳モデルをダウンロード中...</span>
+            <button id="downloadTriggerBtn" onclick="triggerModelDownload()"
+                    class="hidden px-[0.85rem] py-[0.3rem] rounded-lg bg-indigo-500/25 border border-indigo-500/50 text-[#a5b4fc] text-[0.8rem] cursor-pointer whitespace-nowrap">
+                ダウンロード開始
+            </button>
+        </div>
+        <div class="h-[3px] bg-white/10 rounded-sm mt-2 overflow-hidden">
+            <div class="progress-bar-fill h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-sm w-0 transition-[width] duration-300" id="progressFill"></div>
+        </div>
+    </div>
+
+    <div class="flex items-center gap-3 mb-[1.1rem] flex-wrap">
+        <button class="record-btn flex items-center gap-[0.55rem] px-[1.3rem] py-[0.65rem] rounded-full text-[0.875rem] font-semibold cursor-pointer border-none transition-all duration-200 bg-gradient-to-br from-indigo-500 to-violet-700 text-white shadow-[0_4px_14px_rgba(99,102,241,0.3)] disabled:opacity-[0.45] disabled:cursor-not-allowed" id="recordBtn" onclick="toggleRecording()">
             <span id="recordIcon">🎙</span>
             <span id="recordLabel">録音開始</span>
         </button>
 
-        <div class="lang-wrapper">
+        <div class="flex items-center gap-[0.45rem] text-[0.82rem] text-slate-400">
             翻訳先:
-            <select class="lang-select" id="targetLang" onchange="onLangChange()">
+            <select class="px-[0.8rem] py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 text-[0.85rem] cursor-pointer outline-none transition-colors duration-200 focus:border-indigo-500" id="targetLang" onchange="onLangChange()">
                 <option value="ja">🇯🇵 日本語</option>
                 <option value="zh">🇨🇳 中国語</option>
                 <option value="ko">🇰🇷 韓国語</option>
@@ -419,31 +198,31 @@
             </select>
         </div>
 
-        <div class="waveform" id="waveform">
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
-            <div class="wave-bar"></div>
+        <div class="waveform flex items-center gap-[3px] h-[26px]" id="waveform">
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
+            <div class="wave-bar w-[3px] rounded-full bg-blue-400 h-1 opacity-[0.35]"></div>
         </div>
 
-        <div class="spacer"></div>
-        <button class="icon-btn" onclick="copyAll(this)">全コピー</button>
-        <button class="icon-btn" onclick="clearAll()">クリア</button>
+        <div class="flex-1"></div>
+        <button class="px-[0.85rem] py-2 rounded-lg bg-transparent border border-white/10 text-slate-400 text-[0.82rem] cursor-pointer transition-all duration-200 hover:bg-white/[0.08] hover:text-slate-200" onclick="copyAll(this)">全コピー</button>
+        <button class="px-[0.85rem] py-2 rounded-lg bg-transparent border border-white/10 text-slate-400 text-[0.82rem] cursor-pointer transition-all duration-200 hover:bg-white/[0.08] hover:text-slate-200" onclick="clearAll()">クリア</button>
     </div>
 
-    <div class="transcript-wrap">
-        <div class="transcript-header">
-            <div class="transcript-title">📝 文字起こし</div>
-            <div class="segment-count" id="segCount">0 件</div>
+    <div class="flex-1 min-h-0 bg-white/5 border border-white/10 rounded-2xl overflow-hidden backdrop-blur-md flex flex-col">
+        <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
+            <div class="text-[0.75rem] font-bold uppercase tracking-[0.07em] text-slate-400">📝 文字起こし</div>
+            <div class="text-[0.72rem] text-slate-400 bg-white/[0.06] px-[0.55rem] py-[0.15rem] rounded-full" id="segCount">0 件</div>
         </div>
-        <div class="transcript-scroll" id="transcriptScroll">
-            <div class="empty-state" id="emptyState">
-                <div class="empty-icon">🎤</div>
-                <div class="empty-main">「録音開始」を押して英語で話してください</div>
-                <div class="empty-sub">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
+        <div class="flex-1 overflow-y-auto py-3" id="transcriptScroll">
+            <div class="flex flex-col items-center justify-center min-h-[300px] gap-2 text-slate-400 text-center" id="emptyState">
+                <div class="text-[2.5rem] opacity-[0.18] mb-1">🎤</div>
+                <div class="text-[0.9rem]">「録音開始」を押して英語で話してください</div>
+                <div class="text-[0.78rem] opacity-70">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
             </div>
         </div>
     </div>
@@ -479,6 +258,16 @@ function getBrowserInfo() {
 
 async function initTranslationEngine(lang) {
     translatorInstance = null;
+
+    const gwModel = gatewayModel('transEngine');
+    if (gwModel) {
+        document.getElementById('downloadProgress').style.display = 'none';
+        hideAlerts();
+        const b = document.getElementById('engineBadge');
+        b.textContent = `✓ ${gwModel.split('/')[1]}`; b.title = gwModel; b.className = 'engine-badge chrome';
+        return;
+    }
+    document.getElementById('engineBadge').title = '';
 
     // Chrome 141+: Translator global (self)  /  Chrome 122-130: window.translation
     const hasModern = 'Translator' in self;
@@ -725,6 +514,8 @@ function showBadgeError() {
 
 async function translateText(text) {
     if (!text.trim()) return '';
+    const gwModel = gatewayModel('transEngine');
+    if (gwModel) return translateWithGateway(text, gwModel);
     if (translatorInstance) {
         try { return await translatorInstance.translate(text); }
         catch (err) {
@@ -736,6 +527,273 @@ async function translateText(text) {
     }
     console.warn('[VoiceTranslate] translatorInstance が未初期化です。Chrome Translation API を確認してください。');
     return '[翻訳エラー: Chrome Translation API が利用できません]';
+}
+
+/* ─────────────────────────────────────────────
+   Vercel AI Gateway (ユーザー自身の API キーで利用)
+───────────────────────────────────────────── */
+
+const GATEWAY_URL = 'https://ai-gateway.vercel.sh';
+const AI_SDK_URL = 'https://esm.sh/ai@7.0.127';
+const GATEWAY_SDK_URL = 'https://esm.sh/@ai-sdk/gateway@4.0.103';
+const DEFAULT_STT_MODEL   = 'microsoft/mai-transcribe-2-streaming';
+const DEFAULT_TRANS_MODEL = 'google/gemini-3.5-flash-lite';
+const LS_API_KEY = 'live-trans:gatewayApiKey';
+const LS_STT     = 'live-trans:sttEngine';
+const LS_TRANS   = 'live-trans:transEngine';
+
+let gatewayApiKey = null;
+
+// API キーは AES-GCM で暗号化して localStorage に置く。
+// 鍵は取り出し不可の CryptoKey として IndexedDB に保存し、localStorage 単体では復号できないようにする。
+function idbRequest(req) {
+    return new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror   = () => reject(req.error);
+    });
+}
+
+async function getCryptoKey() {
+    const open = indexedDB.open('live-trans', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    const db = await idbRequest(open);
+    let key = await idbRequest(db.transaction('keys').objectStore('keys').get('apiKey'));
+    if (!key) {
+        key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        await idbRequest(db.transaction('keys', 'readwrite').objectStore('keys').put(key, 'apiKey'));
+    }
+    db.close();
+    return key;
+}
+
+const toB64   = u8 => btoa(String.fromCharCode(...u8));
+const fromB64 = s  => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+async function storeApiKey(plain) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await getCryptoKey(), new TextEncoder().encode(plain));
+    localStorage.setItem(LS_API_KEY, JSON.stringify({ iv: toB64(iv), data: toB64(new Uint8Array(data)) }));
+}
+
+async function loadApiKey() {
+    const raw = localStorage.getItem(LS_API_KEY);
+    if (!raw) return;
+    try {
+        const { iv, data } = JSON.parse(raw);
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, await getCryptoKey(), fromB64(data));
+        gatewayApiKey = new TextDecoder().decode(plain);
+        document.getElementById('apiKeyInput').placeholder = '保存済み（入力すると上書き）';
+    } catch (err) {
+        // サイトデータの部分削除などで IndexedDB の鍵だけ失われた場合は復号できない
+        console.error('[VoiceTranslate] API キーの復号に失敗:', err);
+        localStorage.removeItem(LS_API_KEY);
+        showWarning('保存済みの API キーを復号できませんでした。設定から再入力してください。');
+    }
+}
+
+async function saveApiKey() {
+    const input = document.getElementById('apiKeyInput');
+    const key = input.value.trim();
+    if (!key) return;
+    await storeApiKey(key);
+    gatewayApiKey = key;
+    input.value = '';
+    input.placeholder = '保存済み（入力すると上書き）';
+    restoreEngineSelection();
+    await initTranslationEngine(currentLang);
+}
+
+async function deleteApiKey() {
+    localStorage.removeItem(LS_API_KEY);
+    gatewayApiKey = null;
+    document.getElementById('apiKeyInput').placeholder = 'vck_...';
+    restoreEngineSelection();
+    await initTranslationEngine(currentLang);
+}
+
+function toggleSettings() {
+    const p = document.getElementById('settingsPanel');
+    p.style.display = p.style.display === 'block' ? 'none' : 'block';
+}
+
+async function loadGatewayModels() {
+    const res = await fetch(`${GATEWAY_URL}/v1/models`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { data } = await res.json();
+    const ids = pred => data.filter(pred).map(m => m.id).sort();
+    addGatewayOptions('sttEngine',   ids(m => m.type === 'transcription' && m.tags?.includes('websocket-transcription')));
+    addGatewayOptions('transEngine', ids(m => m.type === 'language'));
+}
+
+function addGatewayOptions(selectId, ids) {
+    const group = document.createElement('optgroup');
+    group.label = 'Vercel AI Gateway';
+    for (const id of ids) group.append(new Option(id, `gw:${id}`));
+    document.getElementById(selectId).append(group);
+}
+
+// キーの有無と保存済みの選択からエンジンを決める。キーがあり未選択なら Gateway の既定モデルを使う。
+function restoreEngineSelection() {
+    for (const [id, lsKey, defaultModel] of [['sttEngine', LS_STT, DEFAULT_STT_MODEL], ['transEngine', LS_TRANS, DEFAULT_TRANS_MODEL]]) {
+        const sel = document.getElementById(id);
+        sel.querySelectorAll('optgroup').forEach(g => { g.disabled = !gatewayApiKey; });
+        sel.value = gatewayApiKey ? (localStorage.getItem(lsKey) ?? `gw:${defaultModel}`) : sel.options[0].value;
+        if (sel.selectedIndex < 0) sel.selectedIndex = 0; // 保存済みモデルが一覧から消えた場合
+    }
+    updateRecordAvailability();
+}
+
+async function onEngineChange() {
+    localStorage.setItem(LS_STT,   document.getElementById('sttEngine').value);
+    localStorage.setItem(LS_TRANS, document.getElementById('transEngine').value);
+    updateRecordAvailability();
+    await initTranslationEngine(currentLang);
+}
+
+function updateRecordAvailability() {
+    document.getElementById('recordBtn').disabled = !SpeechRec && !gatewayModel('sttEngine');
+}
+
+function gatewayModel(selectId) {
+    const v = document.getElementById(selectId).value;
+    return gatewayApiKey && v.startsWith('gw:') ? v.slice(3) : null;
+}
+
+async function translateWithGateway(text, model) {
+    const langName = new Intl.DisplayNames(['en'], { type: 'language' }).of(currentLang);
+    try {
+        const res = await fetch(`${GATEWAY_URL}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${gatewayApiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model,
+                messages: [
+                    { role: 'system', content: `Translate the user's text into ${langName}. Output only the translation.` },
+                    { role: 'user', content: text },
+                ],
+            }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error?.message ?? `HTTP ${res.status}`);
+        return body.choices[0].message.content.trim();
+    } catch (err) {
+        console.error('[VoiceTranslate] Gateway 翻訳エラー:', { text, model, message: err.message });
+        showWarning(`AI Gateway 翻訳エラー — ${err.message}`);
+        return `[翻訳エラー: ${err.message}]`;
+    }
+}
+
+// マイク音声を 24kHz / 16bit / mono の PCM に変換し、約 100ms ごとに送る
+const PCM_RATE = 24000;
+const PCM_WORKLET = `
+class Pcm16 extends AudioWorkletProcessor {
+    constructor() { super(); this.buf = new Int16Array(${PCM_RATE / 10}); this.n = 0; }
+    process([input]) {
+        const ch = input[0];
+        if (ch) for (let i = 0; i < ch.length; i++) {
+            const s = Math.max(-1, Math.min(1, ch[i]));
+            this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+            if (this.n === this.buf.length) { this.port.postMessage(this.buf.buffer.slice(0)); this.n = 0; }
+        }
+        return true;
+    }
+}
+registerProcessor('pcm16', Pcm16);`;
+
+const PAUSE_FLUSH_MS = 1200; // 確定テキストの更新がこの時間途切れたら発言の区切りとみなす
+const SENTENCE_END = /^(.*?(?:[.!?]\s+|[。？！]))/s;
+
+let gwStt = null; // { stream, ctx, node, audioCtl }
+
+async function startGatewayStt(model) {
+    const [{ experimental_streamTranscribe: streamTranscribe }, { createGateway }] =
+        await Promise.all([import(AI_SDK_URL), import(GATEWAY_SDK_URL)]);
+    const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    });
+    const ctx = new AudioContext({ sampleRate: PCM_RATE });
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' })));
+    if (!isRecording) { // 準備中に停止された
+        stream.getTracks().forEach(t => t.stop());
+        ctx.close();
+        return;
+    }
+    const node = new AudioWorkletNode(ctx, 'pcm16', { numberOfOutputs: 0 });
+    ctx.createMediaStreamSource(stream).connect(node);
+
+    let audioCtl;
+    const audio = new ReadableStream({ start(c) { audioCtl = c; } });
+    node.port.onmessage = e => audioCtl.enqueue(new Uint8Array(e.data));
+    gwStt = { stream, ctx, node, audioCtl };
+
+    const result = streamTranscribe({
+        model: createGateway({ apiKey: gatewayApiKey }).transcriptionModel(model),
+        audio,
+        inputAudioFormat: { type: 'audio/pcm', rate: PCM_RATE },
+    });
+    setStatus('listening', '録音中...');
+    document.getElementById('waveform').classList.add('active');
+
+    // MAI はサーバー側の発話区切りがなく、final は停止時の 1 回だけ。確定テキストは delta で少しずつ届き、
+    // partial は delta に続く未確定の末尾になる。そのため delta を文末か無音で区切って発言ブロックにする。
+    // delta を送らず final だけを返すモデルでは final をそのまま使う。
+    let confirmed = ''; // 確定済みだがまだブロックにしていないテキスト
+    let partial = '';
+    let sawDelta = false;
+    let pauseTimer;
+    const render = () => setInterim((confirmed + partial).trim());
+    const flush = () => {
+        clearTimeout(pauseTimer);
+        const text = confirmed.trim();
+        confirmed = '';
+        if (text) addSegment(text);
+    };
+    const resetPauseTimer = () => {
+        clearTimeout(pauseTimer);
+        pauseTimer = setTimeout(() => { flush(); render(); }, PAUSE_FLUSH_MS);
+    };
+
+    // 停止後も audio-done を受けたサーバーが最後の確定結果を返すまで読み続ける
+    try {
+        for await (const part of result.fullStream) {
+            if (part.type === 'transcript-delta') {
+                sawDelta = true;
+                confirmed += part.delta;
+                partial = ''; // partial は直前の delta からの続きなので、新しい delta で無効になる
+                let m;
+                while ((m = SENTENCE_END.exec(confirmed))) {
+                    addSegment(m[1].trim());
+                    confirmed = confirmed.slice(m[0].length);
+                }
+                resetPauseTimer();
+                render();
+            } else if (part.type === 'transcript-partial') {
+                partial = part.text;
+                resetPauseTimer();
+                render();
+            } else if (part.type === 'transcript-final') {
+                partial = '';
+                if (sawDelta) flush();
+                else if (part.text.trim()) addSegment(part.text.trim());
+                sawDelta = false;
+                render();
+            } else if (part.type === 'error') {
+                throw part.error;
+            }
+        }
+    } finally {
+        clearTimeout(pauseTimer);
+    }
+}
+
+function stopGatewayStt() {
+    if (!gwStt) return;
+    const { stream, ctx, node, audioCtl } = gwStt;
+    gwStt = null;
+    node.port.onmessage = null;
+    stream.getTracks().forEach(t => t.stop());
+    ctx.close();
+    audioCtl.close(); // 音声の終端を伝え、残りの確定結果を受け取る
 }
 
 /* ─────────────────────────────────────────────
@@ -773,7 +831,7 @@ function addSegment(enText) {
         const jaEl = document.getElementById(`seg-ja-${id}`);
         const atBottomNow = isAtBottom();
         if (jaEl) jaEl.innerHTML = ja.startsWith('[翻訳エラー')
-            ? `<span style="color:var(--warning)">${esc(ja)}</span>`
+            ? `<span class="text-amber-400">${esc(ja)}</span>`
             : esc(ja);
         if (atBottomNow) scrollToBottom();
     });
@@ -782,7 +840,7 @@ function addSegment(enText) {
 function segHtml(time, en, ja) {
     const jaHtml = ja == null
         ? `<div class="dots"><span></span><span></span><span></span></div>`
-        : (ja.startsWith('[翻訳エラー') ? `<span style="color:var(--warning)">${esc(ja)}</span>` : esc(ja));
+        : (ja.startsWith('[翻訳エラー') ? `<span class="text-amber-400">${esc(ja)}</span>` : esc(ja));
     return `
         <div class="seg-time">${esc(time)}</div>
         <div class="seg-en">${esc(en)}</div>
@@ -940,9 +998,20 @@ function toggleRecording() { isRecording ? stopRecording() : startRecording(); }
 function startRecording() {
     networkErrCount = 0;
     isRecording = true;
-    if (!recognition) buildRecognition();
-    recognition.start();
+    const gwModel = gatewayModel('sttEngine');
+    if (gwModel) {
+        setStatus('listening', '接続中...');
+        startGatewayStt(gwModel).catch(err => {
+            console.error('[VoiceTranslate] Gateway 文字起こしエラー:', err);
+            showError(`AI Gateway 文字起こしエラー — ${err.message}`);
+            if (isRecording) stopRecording();
+        });
+    } else {
+        if (!recognition) buildRecognition();
+        recognition.start();
+    }
 
+    document.getElementById('sttEngine').disabled = true;
     document.getElementById('recordBtn').classList.add('recording');
     document.getElementById('recordIcon').textContent  = '⏹';
     document.getElementById('recordLabel').textContent = '録音停止';
@@ -952,8 +1021,10 @@ function startRecording() {
 function stopRecording() {
     isRecording = false;
     if (recognition) recognition.stop();
+    stopGatewayStt();
     setInterim('');
 
+    document.getElementById('sttEngine').disabled = false;
     document.getElementById('recordBtn').classList.remove('recording');
     document.getElementById('recordIcon').textContent  = '🎙';
     document.getElementById('recordLabel').textContent = '録音開始';
@@ -970,10 +1041,10 @@ function clearAll() {
     segments = []; segIdCounter = 0; interimEl = null;
     const scroll = document.getElementById('transcriptScroll');
     scroll.innerHTML = `
-        <div class="empty-state" id="emptyState">
-            <div class="empty-icon">🎤</div>
-            <div class="empty-main">「録音開始」を押して英語で話してください</div>
-            <div class="empty-sub">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
+        <div class="flex flex-col items-center justify-center min-h-[300px] gap-2 text-slate-400 text-center" id="emptyState">
+            <div class="text-[2.5rem] opacity-[0.18] mb-1">🎤</div>
+            <div class="text-[0.9rem]">「録音開始」を押して英語で話してください</div>
+            <div class="text-[0.78rem] opacity-70">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
         </div>`;
     document.getElementById('segCount').textContent = '0 件';
 }
@@ -993,7 +1064,8 @@ function copyAll(btn) {
 function setStatus(state, text) {
     document.getElementById('statusText').textContent = text;
     document.getElementById('statusBadge').className =
-        'status-badge' + (state === 'listening' ? ' listening' : '');
+        'status-badge flex items-center gap-[0.45rem] px-[0.85rem] py-[0.35rem] rounded-full text-[0.78rem] font-medium bg-white/5 border border-white/10' +
+        (state === 'listening' ? ' listening' : '');
 }
 
 function showError(msg)   { _alert('alertError',   msg); }
@@ -1031,6 +1103,14 @@ function esc(s) {
 /* ─── Startup ─── */
 (async () => {
     currentLang = document.getElementById('targetLang').value;
+    await loadApiKey();
+    try {
+        await loadGatewayModels();
+    } catch (err) {
+        console.error('[VoiceTranslate] モデル一覧の取得に失敗:', err);
+        showWarning(`AI Gateway のモデル一覧を取得できませんでした — ${err.message}`);
+    }
+    restoreEngineSelection();
     await initTranslationEngine(currentLang);
 })();
 </script>
