@@ -6,8 +6,8 @@ import vm from 'node:vm';
 const code = await readFile(new URL('../realtime.js', import.meta.url), 'utf8');
 
 function harness({ capture, tokenError = false, autoSetup = true } = {}) {
-    const calls = [], errors = [], texts = [], warnings = [], sockets = [], nodes = [], pcs = [];
-    const track = () => ({ stopped: false, stop() { this.stopped = true; }, addEventListener() {} });
+    const calls = [], errors = [], texts = [], warnings = [], sockets = [], nodes = [], pcs = [], contexts = [], captures = [];
+    const track = () => ({ stopped: false, listeners: {}, stop() { this.stopped = true; }, addEventListener(type, listener) { this.listeners[type] = listener; } });
     const audio = track(), video = track();
     const stream = { getTracks: () => [audio, video], getAudioTracks: () => [audio] };
     class Socket {
@@ -53,10 +53,21 @@ function harness({ capture, tokenError = false, autoSetup = true } = {}) {
         close() { this.closed = true; }
     }
     class Context {
-        constructor() { this.audioWorklet = { addModule: async url => { this.module = url; } }; }
+        constructor() { this.audioWorklet = { addModule: async url => { this.module = url; } }; this.inputs = []; this.gains = []; contexts.push(this); }
         async resume() {}
         async close() { this.closed = true; }
-        createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+        createMediaStreamSource(stream) {
+            const node = { stream, connect(target) { this.target = target; return target; }, disconnect() { this.disconnected = true; } };
+            this.inputs.push(node); return node;
+        }
+        createGain() {
+            const node = { gain: { value: 1 }, connect(target) { this.target = target; return target; }, disconnect() { this.disconnected = true; } };
+            this.gains.push(node); return node;
+        }
+        createMediaStreamDestination() {
+            const mixed = track();
+            return { stream: { getTracks: () => [mixed], getAudioTracks: () => [mixed] } };
+        }
     }
     class Worklet {
         constructor(ctx, name, options) {
@@ -70,7 +81,10 @@ function harness({ capture, tokenError = false, autoSetup = true } = {}) {
     }
     const context = vm.createContext({
         window: { isSecureContext: true },
-        navigator: { mediaDevices: { getUserMedia: capture || (async () => stream), getDisplayMedia: capture || (async () => stream) } },
+        navigator: { mediaDevices: {
+            getUserMedia: options => { captures.push(['microphone', options]); return capture ? capture('microphone') : Promise.resolve(stream); },
+            getDisplayMedia: options => { captures.push(['tab', options]); return capture ? capture('tab') : Promise.resolve(stream); },
+        } },
         fetch: async (url, options) => {
             calls.push({ url, options });
             if (url.endsWith('client_secrets')) return Response.json(tokenError ? { error: { message: 'キーが無効です' } } : { value: 'ephemeral-test-token' }, { status: tokenError ? 401 : 200 });
@@ -78,7 +92,7 @@ function harness({ capture, tokenError = false, autoSetup = true } = {}) {
         },
         RTCPeerConnection: Peer, WebSocket: Socket, AudioContext: Context, AudioWorkletNode: Worklet,
         MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
-        AbortController, DOMException, TextDecoder, Uint8Array, setTimeout, clearTimeout, btoa,
+        AbortController, DOMException, TextDecoder, Uint8Array, setTimeout, clearTimeout, btoa, console: { warn() {} },
     });
     vm.runInContext(code, context);
     const Session = vm.runInContext('RealtimeTranslation', context);
@@ -88,10 +102,11 @@ function harness({ capture, tokenError = false, autoSetup = true } = {}) {
         onText: (en, ja) => texts.push([en, ja]), onReady: () => { ready = true; },
         onEnded() {}, onError: error => errors.push(error.message), onWarning: text => warnings.push(text),
     });
-    return { create, calls, errors, texts, warnings, sockets, nodes, pcs, audio, video, get ready() { return ready; } };
+    const Input = vm.runInContext('TranslationAudioInput', context);
+    return { create, Input, context, calls, errors, texts, warnings, sockets, nodes, pcs, contexts, captures, audio, video, get ready() { return ready; } };
 }
 
-test('OpenAI: 翻訳専用接続・原文取得・差分の連結・停止時の訳文受信', async () => {
+test('OpenAI: 翻訳専用接続・原文取得・差分の連結・即時停止', async () => {
     const h = harness(), session = h.create();
     await session.start();
     assert.equal(h.ready, true);
@@ -104,8 +119,10 @@ test('OpenAI: 翻訳専用接続・原文取得・差分の連結・停止時の
     h.pcs[0].emit({ type: 'session.input_transcript.delta', delta: 'Hello' });
     h.pcs[0].emit({ type: 'session.input_transcript.delta', delta: ' world' });
     assert.deepEqual(h.texts.at(-1), ['Hello world', 'こんにちは']);
-    await session.stop();
-    assert.deepEqual(h.texts.at(-1), ['Hello world', 'こんにちは末尾']);
+    session.stop();
+    h.pcs[0].emit({ type: 'session.output_transcript.delta', delta: '末尾' });
+    assert.deepEqual(h.texts.at(-1), ['Hello world', 'こんにちは']);
+    assert.equal(h.pcs[0].channel.sent.length, 0);
     assert.equal(h.audio.stopped, true);
     assert.equal(h.video.stopped, true);
     assert.equal(h.pcs[0].closed, true);
@@ -123,7 +140,7 @@ test('OpenAI: 認証失敗は表示し、取得済みの音声を解放する', 
     assert.equal(h.pcs.length, 0);
 });
 
-test('Gemini: 専用モデル・16kHz音声・原文と訳文・末尾PCMの順序', async () => {
+test('Gemini: 専用モデル・16kHz音声・原文と訳文・即時停止', async () => {
     const h = harness(), session = h.create('gemini');
     await session.start();
     assert.equal(h.ready, true);
@@ -136,10 +153,12 @@ test('Gemini: 専用モデル・16kHz音声・原文と訳文・末尾PCMの順�
     socket.emit({ serverContent: { outputTranscription: { text: '日本語' } } });
     socket.emit({ serverContent: { inputTranscription: { text: 'English' } } });
     assert.deepEqual(h.texts.at(-1), ['English', '日本語']);
-    await session.stop();
-    assert.equal(socket.sent.at(-2).realtimeInput.audio.mimeType, 'audio/pcm;rate=16000');
-    assert.equal(socket.sent.at(-1).realtimeInput.audioStreamEnd, true);
-    assert.deepEqual(h.texts.at(-1), ['English', '日本語末尾']);
+    h.nodes[0].port.onmessage({ data: new ArrayBuffer(3200) });
+    assert.equal(socket.sent.at(-1).realtimeInput.audio.mimeType, 'audio/pcm;rate=16000');
+    session.stop();
+    socket.emit({ serverContent: { outputTranscription: { text: '停止後' } } });
+    assert.deepEqual(h.texts.at(-1), ['English', '日本語']);
+    assert.equal(socket.sent.some(m => m.realtimeInput?.audioStreamEnd), false);
     assert.equal(h.nodes[0].ctx.closed, true);
     assert.equal(socket.readyState, 3);
     assert.deepEqual(h.errors, []);
@@ -152,7 +171,7 @@ test('入力許可待ちで停止しても、後から取得したマイクを�
     const starting = session.start();
     await session.stop();
     let stopped = false;
-    grant({ getTracks: () => [{ stop() { stopped = true; } }] });
+    grant({ getTracks: () => [{ stop() { stopped = true; }, addEventListener() {} }] });
     await starting;
     assert.equal(stopped, true);
     assert.equal(h.calls.length, 0);
@@ -161,7 +180,7 @@ test('入力許可待ちで停止しても、後から取得したマイクを�
 
 test('共有対象に音声がない場合はAPIに接続しない', async () => {
     let stopped = false;
-    const h = harness({ capture: async () => ({ getAudioTracks: () => [], getTracks: () => [{ stop() { stopped = true; } }] }) });
+    const h = harness({ capture: async () => ({ getAudioTracks: () => [], getTracks: () => [{ stop() { stopped = true; }, addEventListener() {} }] }) });
     const session = h.create('gemini', 'tab');
     await session.start();
     assert.equal(stopped, true);
@@ -189,7 +208,66 @@ test('字幕接続の切断はエラーとして扱い、音声と接続を解�
     assert.equal(h.nodes[0].ctx.closed, true);
 });
 
-test('PCM: 振幅を制限しlittle-endianで符号化、最後の短い音声も送信する', async () => {
+test('両方: 共有音声とマイクを1つの音声トラックに混ぜ、停止時に全入力を解放する', async () => {
+    const h = harness();
+    const input = new h.Input({ source: 'both', onEnded() {} });
+    const stream = await input.start();
+    assert.deepEqual(h.captures.map(([source]) => source), ['tab', 'microphone']);
+    assert.equal(h.captures[0][1].systemAudio, 'include');
+    assert.equal(stream.getAudioTracks().length, 1);
+    const mixer = h.contexts[0];
+    assert.equal(mixer.inputs.length, 2);
+    assert.equal(mixer.gains.every(node => node.gain.value === 0.5), true);
+    assert.equal(mixer.inputs.every(node => mixer.gains.includes(node.target)), true);
+    input.dispose();
+    assert.equal(h.audio.stopped, true);
+    assert.equal(stream.getAudioTracks()[0].stopped, true);
+    assert.equal(mixer.closed, true);
+    assert.equal(mixer.inputs.every(node => node.disconnected), true);
+});
+
+test('両方: マイク拒否時に取得済みの共有音声を解放する', async () => {
+    let stopped = false;
+    const shared = { getAudioTracks: () => [{}], getTracks: () => [{ stop() { stopped = true; }, addEventListener() {} }] };
+    const h = harness({ capture: async source => {
+        if (source === 'tab') return shared;
+        throw new Error('マイク拒否');
+    } });
+    const input = new h.Input({ source: 'both', onEnded() {} });
+    await assert.rejects(input.start(), /マイク拒否/);
+    assert.equal(stopped, true);
+});
+
+test('両方: マイク許可待ちの即時停止後に取得したストリームも解放する', async () => {
+    let grant, sharedStopped = false, microphoneStopped = false;
+    const sharedTrack = { stop() { sharedStopped = true; }, addEventListener() {} };
+    const microphoneTrack = { stop() { microphoneStopped = true; }, addEventListener() {} };
+    const h = harness({ capture: source => source === 'tab'
+        ? Promise.resolve({ getTracks: () => [sharedTrack], getAudioTracks: () => [sharedTrack] })
+        : new Promise(resolve => { grant = resolve; }) });
+    const input = new h.Input({ source: 'both', onEnded() {} });
+    const starting = input.start();
+    await new Promise(resolve => setImmediate(resolve));
+    input.dispose();
+    assert.equal(sharedStopped, true);
+    grant({ getTracks: () => [microphoneTrack], getAudioTracks: () => [microphoneTrack] });
+    assert.equal(await starting, null);
+    assert.equal(microphoneStopped, true);
+    assert.equal(h.contexts.length, 0);
+});
+
+test('Gemini 1007: サーバーの理由と段階を残し、キーを含めない', async () => {
+    const h = harness({ autoSetup: false }), session = h.create('gemini');
+    const starting = session.start();
+    await new Promise(resolve => setImmediate(resolve));
+    h.sockets[0].onclose({ code: 1007, reason: 'Invalid argument test-user-key' });
+    await starting;
+    assert.match(h.errors[0], /1007.*接続設定中.*Invalid argument/);
+    assert.equal(h.errors[0].includes('test-user-key'), false);
+    assert.equal(h.audio.stopped, true);
+});
+
+test('PCM: 100msの音声を振幅制限してlittle-endianで符号化する', async () => {
     let Processor;
     const chunks = [];
     const context = vm.createContext({
@@ -199,11 +277,11 @@ test('PCM: 振幅を制限しlittle-endianで符号化、最後の短い音声�
     });
     vm.runInContext(await readFile(new URL('../pcm-worklet.js', import.meta.url), 'utf8'), context);
     const processor = new Processor();
-    processor.process([[new Float32Array([-2, -1, 0, 1, 2])]]);
+    const samples = new Float32Array(1600);
+    samples.set([-2, -1, 0, 1, 2]);
+    processor.process([[samples.subarray(0, 5)]]);
     assert.equal(chunks.length, 0);
-    processor.port.onmessage({ data: { type: 'flush' } });
-    assert.deepEqual([...new Int16Array(chunks[0])], [-32768, -32768, 0, 32767, 32767]);
-    assert.equal(chunks[1].flushed, true);
-    processor.process([[new Float32Array(1600)]]);
-    assert.equal(chunks.length, 2);
+    processor.process([[samples.subarray(5)]]);
+    assert.equal(chunks.length, 1);
+    assert.deepEqual([...new Int16Array(chunks[0]).subarray(0, 5)], [-32768, -32768, 0, 32767, 32767]);
 });

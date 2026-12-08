@@ -1,35 +1,92 @@
 /* 音声はブラウザから各社の API へ直接送信する。翻訳音声は再生しない。 */
+class TranslationAudioInput {
+    constructor({ source, onEnded }) {
+        this.source = source;
+        this.onEnded = onEnded;
+        this.streams = [];
+        this.nodes = [];
+        this.closed = false;
+    }
+
+    async capture(request) {
+        const stream = await request;
+        if (this.closed) { stream.getTracks().forEach(t => t.stop()); return null; }
+        this.streams.push(stream);
+        for (const track of stream.getTracks()) {
+            track.addEventListener('ended', () => { if (!this.closed) this.onEnded(); });
+        }
+        return stream;
+    }
+
+    async start() {
+        try {
+            if (!window.isSecureContext || !navigator.mediaDevices) throw new Error('HTTPS または localhost で開いてください。');
+            const needsTab = this.source !== 'microphone';
+            if (needsTab && !navigator.mediaDevices.getDisplayMedia) {
+                throw new Error('このブラウザは音声共有に対応していません。デスクトップ版 Chrome を使用してください。');
+            }
+            // 画面共有は最初のユーザー操作から直接呼び出す。
+            const shared = needsTab ? await this.capture(navigator.mediaDevices.getDisplayMedia({
+                video: true, audio: true, systemAudio: 'include',
+            })) : null;
+            if (this.closed) return null;
+            if (shared && !shared.getAudioTracks().length) {
+                throw new Error('音声が共有されていません。共有ダイアログで音声の共有を有効にしてください。');
+            }
+            const microphone = this.source !== 'tab' ? await this.capture(navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+            })) : null;
+            if (this.closed) return null;
+            if (this.source !== 'both') return shared || microphone;
+
+            this.ctx = new AudioContext();
+            await this.ctx.resume();
+            if (this.closed) return null;
+            this.destination = this.ctx.createMediaStreamDestination();
+            this.destination.channelCount = 1;
+            for (const stream of [shared, microphone]) {
+                const input = this.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+                const gain = this.ctx.createGain();
+                gain.gain.value = 0.5; // 2入力が重なっても振幅が飽和しないようにする。
+                input.connect(gain).connect(this.destination);
+                this.nodes.push(input, gain);
+            }
+            this.streams.push(this.destination.stream);
+            return this.destination.stream;
+        } catch (error) {
+            this.dispose();
+            throw error;
+        }
+    }
+
+    dispose() {
+        if (this.closed) return;
+        this.closed = true;
+        this.streams.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+        this.nodes.forEach(node => node.disconnect());
+        this.ctx?.close().catch(() => {});
+    }
+}
+
 class RealtimeTranslation {
-    constructor({ provider, apiKey, language, source, onText, onReady, onEnded, onError, onWarning }) {
-        Object.assign(this, { provider, apiKey, language, source, onText, onReady, onEnded, onError, onWarning });
+    constructor({ provider, apiKey, language, source, stream, onText, onReady, onEnded, onError, onWarning }) {
+        Object.assign(this, { provider, apiKey, language, source, stream, onText, onReady, onEnded, onError, onWarning });
         this.abort = new AbortController();
         this.sourceText = '';
         this.targetText = '';
         this.closed = false;
-        this.stopping = false;
         this.ready = false;
     }
 
     async start() {
         try {
-            if (!window.isSecureContext || !navigator.mediaDevices) {
-                throw new Error('HTTPS または localhost で開いてください。');
+            if (!this.stream) {
+                this.audioInput = new TranslationAudioInput({ source: this.source, onEnded: this.onEnded });
+                const stream = await this.audioInput.start();
+                if (this.closed) return;
+                this.stream = stream;
             }
-            if (this.source === 'tab' && !navigator.mediaDevices.getDisplayMedia) {
-                throw new Error('このブラウザはタブ音声の共有に対応していません。デスクトップ版 Chrome を使用してください。');
-            }
-            // 共有ダイアログはユーザー操作から直接開く。
-            const stream = await (this.source === 'tab'
-                ? navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
-                : navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }));
-            if (this.closed) { stream.getTracks().forEach(t => t.stop()); return; }
-            this.stream = stream;
-            if (!stream.getAudioTracks().length) {
-                throw new Error('音声が共有されていません。タブを選び「タブの音声も共有」を有効にしてください。');
-            }
-            for (const track of stream.getTracks()) {
-                track.addEventListener('ended', () => { if (!this.closed && !this.stopping) this.onEnded(); });
-            }
+            if (this.closed) return;
             this.setupTimer = setTimeout(() => this.fail(new Error('音声 API への接続がタイムアウトしました。')), 30000);
             if (this.provider === 'openai') await this.startOpenAI();
             else await this.startGemini();
@@ -83,8 +140,7 @@ class RealtimeTranslation {
                 if (event.type === 'session.output_transcript.delta') this.append('target', event.delta);
                 if (event.type === 'error') this.fail(new Error(event.error?.message || 'OpenAI の翻訳に失敗しました。'));
                 if (event.type === 'session.closed') {
-                    if (this.stopping) this.finishDrain?.();
-                    else this.fail(new Error('OpenAI のセッションが終了しました。録音を開始し直してください。'));
+                    this.fail(new Error('OpenAI のセッションが終了しました。録音を開始し直してください。'));
                 }
             } catch (error) { this.fail(error); }
         };
@@ -139,14 +195,18 @@ class RealtimeTranslation {
                     if (content) {
                         this.append('source', content.inputTranscription?.text);
                         this.append('target', content.outputTranscription?.text);
-                        if (this.stopping && content.turnComplete) this.finishDrain?.();
                     }
                     if (event.goAway) this.onWarning('Gemini の接続がまもなく終了します。停止して開始し直してください。');
                 } catch (error) { this.fail(error); }
             };
-            ws.onerror = () => this.fail(new Error('Gemini に接続できません。API キー・利用権限・ネットワークを確認してください。'));
-            ws.onclose = ({ code }) => {
-                if (!this.closed) this.fail(new Error(`Gemini の接続が終了しました (${code})。録音を開始し直してください。`));
+            // error イベントには理由が入らないため、直後の close の理由を使う。
+            ws.onerror = () => {};
+            ws.onclose = ({ code, reason }) => {
+                if (this.closed) return;
+                const detail = (reason || '詳細なし').replaceAll(this.apiKey, '[キー非表示]');
+                const phase = this.ready ? '音声送信中' : '接続設定中';
+                console.warn('[VoiceTranslate] Gemini 切断', { code, reason: detail, phase });
+                this.fail(new Error(`Gemini の接続が終了しました (${code} / ${phase}): ${detail}`));
             };
         });
         if (this.closed) return;
@@ -158,8 +218,7 @@ class RealtimeTranslation {
         this.inputNode = this.ctx.createMediaStreamSource(new MediaStream(this.stream.getAudioTracks()));
         this.inputNode.connect(node);
         node.port.onmessage = ({ data }) => {
-            if (data.flushed) { this.finishCaptureFlush?.(); return; }
-            if (this.audioEnded || this.closed || ws.readyState !== WebSocket.OPEN) return;
+            if (this.closed || ws.readyState !== WebSocket.OPEN) return;
             if (ws.bufferedAmount > 1024 * 1024) {
                 this.fail(new Error('音声の送信が追いつきません。ネットワークを確認して開始し直してください。'));
                 return;
@@ -180,36 +239,7 @@ class RealtimeTranslation {
         });
     }
 
-    async stop() {
-        if (this.closed || this.stopping) return;
-        this.stopping = true;
-        if (this.node) {
-            await new Promise(resolve => {
-                const timer = setTimeout(() => {
-                    this.onWarning('音声の末尾を送信できませんでした。');
-                    resolve();
-                }, 1000);
-                this.finishCaptureFlush = () => { clearTimeout(timer); resolve(); };
-                this.node.port.postMessage({ type: 'flush' });
-            });
-        }
-        if (this.closed) return;
-        this.audioEnded = true;
-        this.stream?.getTracks().forEach(t => t.stop());
-        if (!this.ready) { this.dispose(); return; }
-        // 停止直後の訳文を取りこぼさないよう、終了イベントまで受信する。
-        await new Promise(resolve => {
-            const timer = setTimeout(() => {
-                this.onWarning('翻訳の終了待ちがタイムアウトしました。末尾の訳文が欠けている可能性があります。');
-                resolve();
-            }, 10000);
-            this.finishDrain = () => { clearTimeout(timer); resolve(); };
-            if (this.provider === 'openai' && this.channel?.readyState === 'open') {
-                this.channel.send(JSON.stringify({ type: 'session.close' }));
-            } else if (this.provider === 'gemini' && this.ws?.readyState === WebSocket.OPEN) {
-                this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-            } else this.finishDrain();
-        });
+    stop() {
         this.dispose();
     }
 
@@ -223,10 +253,9 @@ class RealtimeTranslation {
         if (this.closed) return;
         this.closed = true;
         clearTimeout(this.setupTimer);
-        this.finishCaptureFlush?.();
-        this.finishDrain?.();
         this.abort.abort();
         this.stream?.getTracks().forEach(t => t.stop());
+        this.audioInput?.dispose();
         if (this.node) { this.node.port.onmessage = null; this.node.disconnect(); }
         this.inputNode?.disconnect();
         this.ctx?.close().catch(() => {});

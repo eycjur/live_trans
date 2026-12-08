@@ -114,6 +114,17 @@
             main { padding: 1rem; }
             header { padding: 0.85rem 1rem; }
         }
+        main.compare-mode { max-width: 1280px; }
+        .comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .comparison-grid > div { min-inline-size: 0; }
+        .comparison-grid > div + div { border-inline-start: 1px solid rgba(255,255,255,0.1); }
+        .comparison-title { padding: 0.75rem 1.4rem; font-size: 0.85rem; font-weight: 600; color: #cbd5e1; border-block-end: 1px solid rgba(255,255,255,0.1); }
+        .seg-state { font-size: 0.72rem; color: #94a3b8; margin-block-end: 0.5rem; overflow-wrap: anywhere; }
+        .seg-en, .seg-ja { overflow-wrap: anywhere; white-space: pre-wrap; }
+        @media (max-width: 700px) {
+            .comparison-grid { grid-template-columns: minmax(0, 1fr); }
+            .comparison-grid > div + div { border-inline-start: none; border-block-start: 1px solid rgba(255,255,255,0.1); }
+        }
     </style>
 </head>
 <body class="font-sans bg-[#0f172a] text-slate-200 h-screen overflow-hidden flex flex-col">
@@ -141,13 +152,20 @@
     <div class="hidden bg-white/5 border border-white/10 rounded-[10px] px-[1.1rem] py-[0.9rem] mb-4 text-[0.82rem] text-slate-300 space-y-3" id="settingsPanel">
         <div id="directSettings" class="space-y-3">
             <div class="flex items-center gap-2 flex-wrap">
-                <label for="directApiKeyInput" id="directApiKeyLabel" class="w-[8.5rem] text-slate-400">OpenAI API キー</label>
-                <input id="directApiKeyInput" type="password" autocomplete="off" placeholder="API キーを入力"
+                <label for="openaiApiKeyInput" class="w-[8.5rem] text-slate-400">OpenAI API キー</label>
+                <input id="openaiApiKeyInput" type="password" autocomplete="off" placeholder="API キーを入力"
                        class="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 outline-none focus:border-indigo-500">
-                <button id="saveDirectKeyBtn" class="px-[0.85rem] py-2 rounded-lg bg-indigo-500/25 border border-indigo-500/50 text-[#a5b4fc]" onclick="saveDirectApiKey()">保存</button>
-                <button id="deleteDirectKeyBtn" class="px-[0.85rem] py-2 rounded-lg border border-white/10 text-slate-400" onclick="deleteDirectApiKey()">削除</button>
+                <button class="direct-key-button px-3 py-2 rounded-lg bg-indigo-500/25 border border-indigo-500/50" onclick="saveDirectApiKey('openai')">保存</button>
+                <button class="direct-key-button px-3 py-2 rounded-lg border border-white/10" onclick="deleteDirectApiKey('openai')">削除</button>
             </div>
-            <p class="text-[0.72rem] text-slate-400">キーはブラウザ内で暗号化して保存します。音声は選択した OpenAI または Google に直接送信されます。翻訳音声は再生しません。</p>
+            <div class="flex items-center gap-2 flex-wrap">
+                <label for="geminiApiKeyInput" class="w-[8.5rem] text-slate-400">Gemini API キー</label>
+                <input id="geminiApiKeyInput" type="password" autocomplete="off" placeholder="API キーを入力"
+                       class="flex-1 min-w-[12rem] px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 outline-none focus:border-indigo-500">
+                <button class="direct-key-button px-3 py-2 rounded-lg bg-indigo-500/25 border border-indigo-500/50" onclick="saveDirectApiKey('gemini')">保存</button>
+                <button class="direct-key-button px-3 py-2 rounded-lg border border-white/10" onclick="deleteDirectApiKey('gemini')">削除</button>
+            </div>
+            <p class="text-[0.72rem] text-slate-400">キーはブラウザ内で暗号化して保存します。比較モードでは同じ音声を両サービスに送り、両方の利用料金が発生します。翻訳音声は再生しません。</p>
         </div>
         <div id="legacySettings" class="space-y-3" style="display:none">
         <div class="flex items-center gap-2 flex-wrap">
@@ -195,15 +213,17 @@
         <select id="translationMode" onchange="onModeChange()" class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10 text-slate-200">
             <option value="openai">OpenAI · GPT Realtime Translate</option>
             <option value="gemini">Google · Gemini 4 Live Translate</option>
+            <option value="compare" selected>OpenAI ＋ Gemini · 同時比較</option>
             <option value="legacy">従来方式 · AI Gateway / Chrome AI</option>
         </select>
         <label for="audioSource">音声入力</label>
         <select id="audioSource" class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10 text-slate-200">
             <option value="microphone">マイク</option>
-            <option value="tab">タブ音声（会議・動画）</option>
+            <option value="tab">共有音声（タブ・画面）</option>
+            <option value="both" selected>共有音声 ＋ マイク（両方）</option>
         </select>
     </div>
-    <p id="captureHelp" class="text-[0.75rem] text-slate-400 mb-3">タブ音声では共有するタブを選び「タブの音声も共有」を有効にしてください。選択した音声が翻訳サービスに送信されます。</p>
+    <p id="captureHelp" class="text-[0.75rem] text-slate-400 mb-3">共有ダイアログで音声の共有を有効にしてください。システム音声の共有可否は OS・ブラウザに依存します。選択した音声を翻訳サービスに送信します。</p>
     <div class="flex items-center gap-3 mb-[1.1rem] flex-wrap">
         <button disabled class="record-btn flex items-center gap-[0.55rem] px-[1.3rem] py-[0.65rem] rounded-full text-[0.875rem] font-semibold cursor-pointer border-none transition-all duration-200 bg-gradient-to-br from-indigo-500 to-violet-700 text-white shadow-[0_4px_14px_rgba(99,102,241,0.3)] disabled:opacity-[0.45] disabled:cursor-not-allowed" id="recordBtn" onclick="toggleRecording()">
             <span id="recordIcon">🎙</span>
@@ -247,8 +267,8 @@
         <div class="flex-1 overflow-y-auto py-3" id="transcriptScroll">
             <div class="flex flex-col items-center justify-center min-h-[300px] gap-2 text-slate-400 text-center" id="emptyState">
                 <div class="text-[2.5rem] opacity-[0.18] mb-1">🎤</div>
-                <div class="text-[0.9rem]">「録音開始」を押して英語で話してください</div>
-                <div class="text-[0.78rem] opacity-70">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
+                <div class="text-[0.9rem]">音声入力を選び「録音開始」を押してください</div>
+                <div class="text-[0.78rem] opacity-70">原文と翻訳をリアルタイムに表示します</div>
             </div>
         </div>
     </div>
@@ -274,57 +294,66 @@ const LANG_LABELS = {
 const directApiKeys = { openai: null, gemini: null };
 const DIRECT_KEY_PREFIX = 'live-trans:directApiKey:';
 let directSession = null;
+let directKeySaveQueue = Promise.resolve();
 let gatewayModelsLoaded = false;
 
 function isDirectMode() { return document.getElementById('translationMode').value !== 'legacy'; }
 
+function directProviders() {
+    const mode = document.getElementById('translationMode').value;
+    return mode === 'compare' ? ['openai', 'gemini'] : [mode];
+}
+
 function updateDirectSettings() {
-    const provider = document.getElementById('translationMode').value;
+    const mode = document.getElementById('translationMode').value;
     const direct = isDirectMode();
     document.getElementById('directSettings').style.display = direct ? 'block' : 'none';
     document.getElementById('legacySettings').style.display = direct ? 'none' : 'block';
     document.getElementById('audioSource').disabled = !direct || !!directSession;
     document.getElementById('captureHelp').style.display = direct ? 'block' : 'none';
+    document.querySelector('main').classList.toggle('compare-mode', mode === 'compare');
+    for (const provider of ['openai', 'gemini']) {
+        document.getElementById(`${provider}ApiKeyInput`).placeholder = directApiKeys[provider] ? '保存済み（入力すると上書き）' : 'API キーを入力';
+    }
     if (direct) {
         document.getElementById('downloadProgress').style.display = 'none';
-        document.getElementById('directApiKeyLabel').textContent = `${provider === 'openai' ? 'OpenAI' : 'Gemini'} API キー`;
-        document.getElementById('directApiKeyInput').value = '';
-        document.getElementById('directApiKeyInput').placeholder = directApiKeys[provider] ? '保存済み（入力すると上書き）' : 'API キーを入力';
         const badge = document.getElementById('engineBadge');
-        badge.textContent = provider === 'openai' ? 'GPT Realtime Translate' : 'Gemini 4 Live Translate';
-        badge.title = directApiKeys[provider] ? 'API キー設定済み' : '設定から API キーを保存してください';
+        badge.textContent = mode === 'compare' ? 'OpenAI ＋ Gemini' : mode === 'openai' ? 'GPT Realtime Translate' : 'Gemini 4 Live Translate';
+        badge.title = directProviders().every(provider => directApiKeys[provider]) ? 'API キー設定済み' : '設定から API キーを保存してください';
         badge.className = 'engine-badge chrome';
     }
     updateRecordAvailability();
 }
 
-async function saveDirectApiKey() {
-    const provider = document.getElementById('translationMode').value;
-    const key = document.getElementById('directApiKeyInput').value.trim();
-    if (!key || !isDirectMode() || directSession) return;
+async function saveDirectApiKey(provider) {
+    const input = document.getElementById(`${provider}ApiKeyInput`);
+    const key = input.value.trim();
+    if (!key || directSession) return;
     try {
-        await storeEncryptedKey(DIRECT_KEY_PREFIX + provider, key);
+        // 初回の暗号鍵作成が2つの保存操作で競合しないよう、保存を直列化する。
+        const saving = directKeySaveQueue.then(() => storeEncryptedKey(DIRECT_KEY_PREFIX + provider, key));
+        directKeySaveQueue = saving.catch(() => {});
+        await saving;
         directApiKeys[provider] = key;
-        hideAlerts();
+        input.value = '';
         updateDirectSettings();
-        showInfo('API キーを暗号化して保存しました。');
+        showInfo(`${provider === 'openai' ? 'OpenAI' : 'Gemini'} のキーを暗号化して保存しました。`);
     } catch {
         showError('API キーを保存できません。HTTPS / localhost で開き、ブラウザのストレージを許可してください。');
     }
 }
 
-function deleteDirectApiKey() {
-    if (directSession || !isDirectMode()) return;
-    const provider = document.getElementById('translationMode').value;
+function deleteDirectApiKey(provider) {
+    if (directSession) return;
     localStorage.removeItem(DIRECT_KEY_PREFIX + provider);
     directApiKeys[provider] = null;
+    document.getElementById(`${provider}ApiKeyInput`).value = '';
     updateDirectSettings();
-    showInfo('選択中のサービスの API キーを削除しました。');
+    showInfo(`${provider === 'openai' ? 'OpenAI' : 'Gemini'} のキーを削除しました。`);
 }
 
 async function onModeChange() {
     hideAlerts();
-    localStorage.setItem('live-trans:translationMode', document.getElementById('translationMode').value);
     updateDirectSettings();
     if (!isDirectMode()) await initializeLegacyMode();
 }
@@ -338,36 +367,55 @@ async function initializeLegacyMode() {
     await initTranslationEngine(currentLang);
 }
 
-function setDirectRecordingUI(active, stopping = false) {
-    for (const id of ['translationMode', 'audioSource', 'targetLang', 'directApiKeyInput', 'saveDirectKeyBtn', 'deleteDirectKeyBtn']) {
+function setDirectRecordingUI(active) {
+    for (const id of ['translationMode', 'audioSource', 'targetLang', 'openaiApiKeyInput', 'geminiApiKeyInput']) {
         document.getElementById(id).disabled = active;
     }
+    document.querySelectorAll('.direct-key-button').forEach(button => { button.disabled = active; });
     document.getElementById('recordBtn').classList.toggle('recording', active);
-    document.getElementById('recordBtn').disabled = stopping;
+    document.getElementById('recordBtn').disabled = false;
     document.getElementById('recordIcon').textContent = active ? '⏹' : '🎙';
-    document.getElementById('recordLabel').textContent = stopping ? '翻訳を終了中...' : active ? '録音停止' : '録音開始';
-    document.getElementById('waveform').classList.toggle('active', active && !stopping);
+    document.getElementById('recordLabel').textContent = active ? '録音停止' : '録音開始';
+    document.getElementById('waveform').classList.toggle('active', active);
     if (!active) updateRecordAvailability();
 }
 
-function renderDirectTranscript(session, en, ja) {
-    if (directSession !== session || (!en && !ja)) return;
+function renderDirectTranscript(run, session, en, ja) {
+    if (directSession !== run) return;
     const atBottom = isAtBottom();
     let segment = segments.find(s => s.id === session.segmentId);
     if (!segment) {
-        segment = { id: ++segIdCounter, en: '', ja: '', time: now() };
+        segment = { id: ++segIdCounter, en: '', ja: '', time: now(), provider: session.provider };
         session.segmentId = segment.id;
         segments.push(segment);
-        const block = document.createElement('div');
+        const block = document.createElement('section');
         block.id = `seg-${segment.id}`;
         block.className = 'seg-block';
-        for (const [className, text] of [['seg-time', `${segment.time} · ${session.provider === 'openai' ? 'OpenAI' : 'Gemini'}`], ['seg-en', ''], ['seg-ja', '']]) {
+        for (const [className, text] of [['seg-time', `${segment.time} · ${session.provider === 'openai' ? 'OpenAI' : 'Gemini'}`], ['seg-state', session.ready ? '翻訳中' : '接続中...'], ['seg-en', ''], ['seg-ja', '翻訳を受信中...']]) {
             const line = document.createElement('div');
             line.className = className;
             line.textContent = text;
             block.appendChild(line);
         }
-        document.getElementById('transcriptScroll').appendChild(block);
+        let parent = document.getElementById('transcriptScroll');
+        if (run.providers.length === 2) {
+            if (!run.group) {
+                run.group = document.createElement('div');
+                run.group.className = 'comparison-grid';
+                for (const provider of run.providers) {
+                    const column = document.createElement('div');
+                    column.dataset.provider = provider;
+                    const heading = document.createElement('h2');
+                    heading.className = 'comparison-title';
+                    heading.textContent = provider === 'openai' ? 'OpenAI' : 'Gemini';
+                    column.appendChild(heading);
+                    run.group.appendChild(column);
+                }
+                parent.appendChild(run.group);
+            }
+            parent = run.group.querySelector(`[data-provider="${session.provider}"]`);
+        }
+        parent.appendChild(block);
         hideEmptyState();
         updateCount();
     }
@@ -378,42 +426,68 @@ function renderDirectTranscript(session, en, ja) {
     if (atBottom) scrollToBottom();
 }
 
-function startDirectRecording() {
-    const provider = document.getElementById('translationMode').value;
-    if (directSession || !directApiKeys[provider]) return;
-    hideAlerts();
-    const session = new RealtimeTranslation({
-        provider, apiKey: directApiKeys[provider], language: currentLang,
-        source: document.getElementById('audioSource').value,
-        onText: (en, ja) => renderDirectTranscript(session, en, ja),
-        onReady: () => { if (directSession === session) setStatus('listening', '録音中...'); },
-        onEnded: () => stopDirectRecording(),
-        onWarning: message => showWarning(message),
-        onError: error => {
-            if (directSession !== session) return;
-            directSession = null;
-            isRecording = false;
-            setDirectRecordingUI(false);
-            setStatus('idle', '接続エラー');
-            showError(error.message);
-        },
-    });
-    directSession = session;
-    isRecording = true;
-    setDirectRecordingUI(true);
-    setStatus('listening', '接続中...');
-    session.start();
+function setProviderStatus(session, text) {
+    const element = document.getElementById(`seg-${session.segmentId}`)?.querySelector('.seg-state');
+    if (element) element.textContent = text;
 }
 
-async function stopDirectRecording() {
-    const session = directSession;
-    if (!session || session.stopping) return;
-    isRecording = false;
-    setDirectRecordingUI(true, true);
-    setStatus('idle', '残りの翻訳を受信中...');
-    await session.stop();
-    if (directSession !== session) return;
+async function startDirectRecording() {
+    const providers = directProviders();
+    if (directSession || !providers.every(provider => directApiKeys[provider])) return;
+    hideAlerts();
+    const run = { providers, sessions: [], group: null };
+    run.input = new TranslationAudioInput({
+        source: document.getElementById('audioSource').value,
+        onEnded: () => { if (directSession === run) stopDirectRecording(); },
+    });
+    directSession = run;
+    isRecording = true;
+    setDirectRecordingUI(true);
+    setStatus('listening', '音声入力を準備中...');
+    try {
+        const stream = await run.input.start();
+        if (directSession !== run) return;
+        for (const provider of providers) {
+            const session = new RealtimeTranslation({
+                provider, apiKey: directApiKeys[provider], language: currentLang,
+                stream: stream.clone(),
+                onText: (en, ja) => renderDirectTranscript(run, session, en, ja),
+                onReady: () => {
+                    if (directSession !== run) return;
+                    setProviderStatus(session, '翻訳中');
+                    setStatus('listening', run.sessions.some(s => s.closed) ? '録音中（一部接続エラー）' : run.sessions.every(s => s.ready) ? '録音中...' : '録音中（一部接続中）');
+                },
+                onEnded: () => { if (directSession === run) stopDirectRecording(); },
+                onWarning: message => { if (directSession === run) showWarning(message); },
+                onError: error => {
+                    if (directSession !== run) return;
+                    session.errorMessage = error.message;
+                    setProviderStatus(session, `接続エラー: ${error.message}`);
+                    showError(`${provider === 'openai' ? 'OpenAI' : 'Gemini'}: ${error.message}`);
+                    if (run.sessions.every(s => s.closed)) stopDirectRecording();
+                    else setStatus('listening', '録音中（一部接続エラー）');
+                },
+            });
+            run.sessions.push(session);
+            renderDirectTranscript(run, session, '', '');
+        }
+        setStatus('listening', '接続中...');
+        run.sessions.forEach(session => session.start());
+    } catch (error) {
+        if (directSession !== run) return;
+        stopDirectRecording();
+        showError(error.message);
+    }
+}
+
+function stopDirectRecording() {
+    const run = directSession;
+    if (!run) return;
+    // 参照を先に外し、停止後の字幕・エラーイベントを反映しない。
     directSession = null;
+    run.sessions.forEach(session => { session.stop(); if (!session.errorMessage) setProviderStatus(session, '停止済み'); });
+    run.input.dispose();
+    isRecording = false;
     setDirectRecordingUI(false);
     setStatus('idle', '待機中');
 }
@@ -832,7 +906,7 @@ async function onEngineChange() {
 
 function updateRecordAvailability() {
     document.getElementById('recordBtn').disabled = isDirectMode()
-        ? !directApiKeys[document.getElementById('translationMode').value]
+        ? !directProviders().every(provider => directApiKeys[provider])
         : !SpeechRec && !gatewayModel('sttEngine');
 }
 
@@ -1229,14 +1303,17 @@ function stopRecording() {
 function clearAll() {
     segments = []; interimEl = null;
     if (directSession) {
-        directSession.sourceText = ''; directSession.targetText = ''; directSession.segmentId = null;
+        directSession.group = null;
+        directSession.sessions.forEach(session => {
+            session.sourceText = ''; session.targetText = ''; session.segmentId = null;
+        });
     }
     const scroll = document.getElementById('transcriptScroll');
     scroll.innerHTML = `
         <div class="flex flex-col items-center justify-center min-h-[300px] gap-2 text-slate-400 text-center" id="emptyState">
             <div class="text-[2.5rem] opacity-[0.18] mb-1">🎤</div>
-            <div class="text-[0.9rem]">「録音開始」を押して英語で話してください</div>
-            <div class="text-[0.78rem] opacity-70">発言ごとに文字起こしと翻訳がブロックで表示されます</div>
+            <div class="text-[0.9rem]">音声入力を選び「録音開始」を押してください</div>
+            <div class="text-[0.78rem] opacity-70">原文と翻訳をリアルタイムに表示します</div>
         </div>`;
     document.getElementById('segCount').textContent = '0 件';
 }
@@ -1244,7 +1321,7 @@ function clearAll() {
 function copyAll(btn) {
     if (!segments.length) return;
     const text = segments.map(s =>
-        `[${s.time}]\n${s.en}\n${s.ja || '(翻訳中...)'}`
+        `[${s.time}]${s.provider ? ` ${s.provider}` : ''}\n${s.en}\n${s.ja || '(翻訳中...)'}`
     ).join('\n\n');
     navigator.clipboard.writeText(text).then(() => {
         const orig = btn.textContent;
@@ -1293,11 +1370,13 @@ function esc(s) {
 }
 
 /* ─── Startup ─── */
-window.addEventListener('pagehide', () => directSession?.dispose());
+window.addEventListener('pagehide', () => {
+    if (!directSession) return;
+    directSession.sessions.forEach(session => session.dispose());
+    directSession.input.dispose();
+});
 (async () => {
     currentLang = document.getElementById('targetLang').value;
-    const savedMode = localStorage.getItem('live-trans:translationMode');
-    if (['openai', 'gemini', 'legacy'].includes(savedMode)) document.getElementById('translationMode').value = savedMode;
     await loadApiKey();
     for (const provider of ['openai', 'gemini']) {
         try { directApiKeys[provider] = await readEncryptedKey(DIRECT_KEY_PREFIX + provider); }
@@ -1307,7 +1386,7 @@ window.addEventListener('pagehide', () => directSession?.dispose());
     }
     updateDirectSettings();
     if (isDirectMode()) {
-        if (!directApiKeys[document.getElementById('translationMode').value]) document.getElementById('settingsPanel').style.display = 'block';
+        if (!directProviders().every(provider => directApiKeys[provider])) document.getElementById('settingsPanel').style.display = 'block';
     } else await initializeLegacyMode();
 })();
 </script>
