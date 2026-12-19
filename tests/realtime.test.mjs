@@ -164,6 +164,31 @@ test('Gemini: 専用モデル・16kHz音声・原文と訳文・即時停止', a
     assert.deepEqual(h.errors, []);
 });
 
+test('一時停止: 接続を保ったまま音声を止め、再開で送信を戻す', async () => {
+    const h = harness(), openai = h.create();
+    await openai.start();
+    openai.setPaused(true);
+    assert.equal(h.audio.enabled, false);
+    assert.equal(h.audio.stopped, false);
+    assert.equal(h.pcs[0].closed, undefined);
+    openai.setPaused(false);
+    assert.equal(h.audio.enabled, true);
+    openai.stop();
+
+    const g = harness(), gemini = g.create('gemini');
+    await gemini.start();
+    const socket = g.sockets[0], sent = socket.sent.length;
+    gemini.setPaused(true);
+    g.nodes[0].port.onmessage({ data: new ArrayBuffer(3200) });
+    assert.equal(socket.sent.length, sent);
+    assert.equal(socket.readyState, 1);
+    gemini.setPaused(false);
+    g.nodes[0].port.onmessage({ data: new ArrayBuffer(3200) });
+    assert.equal(socket.sent.length, sent + 1);
+    gemini.stop();
+    assert.deepEqual([...h.errors, ...g.errors], []);
+});
+
 test('入力許可待ちで停止しても、後から取得したマイクを解放する', async () => {
     let grant;
     const h = harness({ capture: () => new Promise(resolve => { grant = resolve; }) });

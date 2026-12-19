@@ -76,6 +76,13 @@ class RealtimeTranslation {
         this.targetText = '';
         this.closed = false;
         this.ready = false;
+        this.paused = false;
+    }
+
+    // 接続は維持し、音声だけを止める。OpenAI には無音が届き、Gemini には送信しない。
+    setPaused(paused) {
+        this.paused = paused;
+        this.stream?.getAudioTracks().forEach(track => { track.enabled = !paused; });
     }
 
     async start() {
@@ -218,7 +225,7 @@ class RealtimeTranslation {
         this.inputNode = this.ctx.createMediaStreamSource(new MediaStream(this.stream.getAudioTracks()));
         this.inputNode.connect(node);
         node.port.onmessage = ({ data }) => {
-            if (this.closed || ws.readyState !== WebSocket.OPEN) return;
+            if (this.closed || this.paused || ws.readyState !== WebSocket.OPEN) return;
             if (ws.bufferedAmount > 1024 * 1024) {
                 this.fail(new Error('音声の送信が追いつきません。ネットワークを確認して開始し直してください。'));
                 return;

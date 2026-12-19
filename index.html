@@ -229,6 +229,7 @@
             <span id="recordIcon">🎙</span>
             <span id="recordLabel">録音開始</span>
         </button>
+        <button hidden disabled id="pauseBtn" onclick="toggleDirectPause()" class="px-[1rem] py-[0.6rem] rounded-full border border-white/15 bg-white/5 text-slate-200 text-[0.85rem] font-semibold cursor-pointer transition-all duration-200 hover:bg-white/[0.1] disabled:opacity-[0.45] disabled:cursor-not-allowed">⏸ 一時停止</button>
 
         <div class="flex items-center gap-[0.45rem] text-[0.82rem] text-slate-400">
             翻訳先:
@@ -377,7 +378,29 @@ function setDirectRecordingUI(active) {
     document.getElementById('recordIcon').textContent = active ? '⏹' : '🎙';
     document.getElementById('recordLabel').textContent = active ? '録音停止' : '録音開始';
     document.getElementById('waveform').classList.toggle('active', active);
+    const pauseBtn = document.getElementById('pauseBtn');
+    pauseBtn.hidden = !active;
+    pauseBtn.disabled = true; // 翻訳セッションを作成してから有効にする。
+    pauseBtn.textContent = '⏸ 一時停止';
     if (!active) updateRecordAvailability();
+}
+
+function updateDirectStatus(run) {
+    if (run.paused) { setStatus('idle', '一時停止中'); return; }
+    setStatus('listening', run.sessions.some(s => s.closed) ? '録音中（一部接続エラー）' : run.sessions.every(s => s.ready) ? '録音中...' : '録音中（一部接続中）');
+}
+
+function toggleDirectPause() {
+    const run = directSession;
+    if (!run?.sessions.length) return;
+    run.paused = !run.paused;
+    for (const session of run.sessions) {
+        session.setPaused(run.paused);
+        if (!session.closed) setProviderStatus(session, run.paused ? '一時停止中' : session.ready ? '翻訳中' : '接続中...');
+    }
+    document.getElementById('pauseBtn').textContent = run.paused ? '▶ 再開' : '⏸ 一時停止';
+    document.getElementById('waveform').classList.toggle('active', !run.paused);
+    updateDirectStatus(run);
 }
 
 function renderDirectTranscript(run, session, en, ja) {
@@ -435,7 +458,7 @@ async function startDirectRecording() {
     const providers = directProviders();
     if (directSession || !providers.every(provider => directApiKeys[provider])) return;
     hideAlerts();
-    const run = { providers, sessions: [], group: null };
+    const run = { providers, sessions: [], group: null, paused: false };
     run.input = new TranslationAudioInput({
         source: document.getElementById('audioSource').value,
         onEnded: () => { if (directSession === run) stopDirectRecording(); },
@@ -454,8 +477,8 @@ async function startDirectRecording() {
                 onText: (en, ja) => renderDirectTranscript(run, session, en, ja),
                 onReady: () => {
                     if (directSession !== run) return;
-                    setProviderStatus(session, '翻訳中');
-                    setStatus('listening', run.sessions.some(s => s.closed) ? '録音中（一部接続エラー）' : run.sessions.every(s => s.ready) ? '録音中...' : '録音中（一部接続中）');
+                    setProviderStatus(session, run.paused ? '一時停止中' : '翻訳中');
+                    updateDirectStatus(run);
                 },
                 onEnded: () => { if (directSession === run) stopDirectRecording(); },
                 onWarning: message => { if (directSession === run) showWarning(message); },
@@ -465,13 +488,14 @@ async function startDirectRecording() {
                     setProviderStatus(session, `接続エラー: ${error.message}`);
                     showError(`${provider === 'openai' ? 'OpenAI' : 'Gemini'}: ${error.message}`);
                     if (run.sessions.every(s => s.closed)) stopDirectRecording();
-                    else setStatus('listening', '録音中（一部接続エラー）');
+                    else updateDirectStatus(run);
                 },
             });
             run.sessions.push(session);
             renderDirectTranscript(run, session, '', '');
         }
         setStatus('listening', '接続中...');
+        document.getElementById('pauseBtn').disabled = false;
         run.sessions.forEach(session => session.start());
     } catch (error) {
         if (directSession !== run) return;
